@@ -1,0 +1,1264 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>腐蝕黑騎士 · 橫屏 3D 對決</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #050507;
+      color: #e6e4e0;
+      font-family: "Noto Serif TC", "Songti TC", "PMingLiU", serif;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* 16:9 橫屏主舞台容器 */
+    #stage-container {
+      position: relative;
+      width: min(100vw, calc(100vh * 16 / 9));
+      height: min(100vh, calc(100vw * 9 / 16));
+      background: #09080c;
+      overflow: hidden;
+      box-shadow: 0 0 60px rgba(0, 0, 0, 0.95);
+    }
+
+    #game-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    /* 暗角與高對比電影濾鏡 */
+    #vignette {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background: radial-gradient(ellipse at 52% 48%, rgba(0,0,0,0) 45%, rgba(6,5,9,0.68) 100%);
+      z-index: 2;
+    }
+
+    /* 上方 Boss 血條 */
+    #boss-hud {
+      position: absolute;
+      top: 4.5%;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 58%;
+      z-index: 10;
+      pointer-events: none;
+      text-align: center;
+    }
+    #boss-name {
+      font-size: clamp(13px, 1.5vw, 20px);
+      letter-spacing: 0.25em;
+      color: #dcd4d0;
+      text-shadow: 0 2px 10px rgba(0,0,0,0.95);
+      margin-bottom: 6px;
+    }
+    #boss-phase-tag {
+      font-size: clamp(10px, 0.95vw, 13px);
+      letter-spacing: 0.18em;
+      color: #c86478;
+      margin-left: 8px;
+    }
+    .bar-track {
+      position: relative;
+      width: 100%;
+      height: 10px;
+      background: rgba(14, 12, 18, 0.8);
+      border: 1px solid rgba(185, 175, 170, 0.35);
+      overflow: hidden;
+    }
+    .bar-fill {
+      height: 100%;
+      width: 100%;
+      transition: width 0.18s ease-out;
+    }
+    #boss-hp-fill {
+      background: linear-gradient(90deg, #6e1a28, #b83244 70%, #d86c60);
+      box-shadow: 0 0 12px rgba(184, 50, 68, 0.55);
+    }
+    #boss-hp-text {
+      margin-top: 4px;
+      font-size: clamp(11px, 0.95vw, 13px);
+      color: rgba(220, 212, 208, 0.85);
+      letter-spacing: 0.08em;
+    }
+
+    /* 中央動作橫幅（無預警紅圈，僅顯示反擊與轉階段訊息） */
+    #action-banner {
+      position: absolute;
+      top: 22%;
+      left: 50%;
+      transform: translateX(-50%) scale(0.95);
+      padding: 8px 28px;
+      background: linear-gradient(90deg, transparent, rgba(16, 12, 20, 0.78) 25%, rgba(16, 12, 20, 0.78) 75%, transparent);
+      border-top: 1px solid rgba(225, 205, 165, 0.45);
+      border-bottom: 1px solid rgba(225, 205, 165, 0.45);
+      color: #f3e4c2;
+      font-size: clamp(16px, 2vw, 28px);
+      letter-spacing: 0.25em;
+      text-shadow: 0 2px 14px rgba(0, 0, 0, 0.9);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.22s ease, transform 0.22s ease;
+      z-index: 15;
+      white-space: nowrap;
+    }
+    #action-banner.show {
+      opacity: 1;
+      transform: translateX(-50%) scale(1);
+    }
+
+    /* 左下角玩家狀態（HP / 耐力 / 能量） */
+    #player-hud {
+      position: absolute;
+      left: 3.5%;
+      bottom: 4.5%;
+      width: 24%;
+      min-width: 190px;
+      z-index: 10;
+      pointer-events: none;
+    }
+    .hud-label {
+      display: flex;
+      justify-content: space-between;
+      font-size: clamp(11px, 0.95vw, 13px);
+      color: #d6d2ce;
+      letter-spacing: 0.08em;
+      margin-bottom: 3px;
+      text-shadow: 0 1px 6px rgba(0,0,0,0.9);
+    }
+    #player-hp-fill {
+      background: linear-gradient(90deg, #5d6973, #96a8b5);
+    }
+    #player-stamina-track {
+      height: 6px;
+      margin-top: 6px;
+    }
+    #player-stamina-fill {
+      background: linear-gradient(90deg, #7d7358, #cfc093);
+    }
+    #energy-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 9px;
+      font-size: clamp(11px, 0.95vw, 13px);
+      color: #d8c7a2;
+    }
+    .energy-pip {
+      width: 14px;
+      height: 14px;
+      transform: rotate(45deg);
+      border: 1px solid rgba(220, 200, 150, 0.5);
+      background: rgba(18, 16, 22, 0.75);
+      transition: background 0.2s, box-shadow 0.2s;
+    }
+    .energy-pip.active {
+      background: #e5c882;
+      box-shadow: 0 0 10px rgba(229, 200, 130, 0.75);
+    }
+    #buff-badge {
+      margin-left: 8px;
+      padding: 1px 7px;
+      font-size: 11px;
+      border: 1px solid rgba(229, 200, 130, 0.55);
+      background: rgba(58, 42, 22, 0.75);
+      color: #f3dfb0;
+      display: none;
+    }
+
+    /* 貼近主角肩膀的技能面板 */
+    #skill-panel {
+      position: absolute;
+      left: 22.5%;
+      top: 44%;
+      transform: translateY(-50%);
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      z-index: 20;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+    }
+    #skill-panel.visible {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .skill-btn {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      min-width: 185px;
+      padding: 8px 14px;
+      background: rgba(16, 14, 20, 0.76);
+      border: 1px solid rgba(185, 178, 170, 0.32);
+      border-left: 3px solid #9da8b2;
+      color: #ece9e4;
+      font-family: inherit;
+      font-size: clamp(12px, 1.05vw, 15px);
+      letter-spacing: 0.08em;
+      cursor: pointer;
+      backdrop-filter: blur(4px);
+      transition: background 0.15s, border-color 0.15s, transform 0.15s;
+    }
+    .skill-btn:hover:not(:disabled) {
+      background: rgba(48, 42, 54, 0.88);
+      border-color: #e6cfa0;
+      border-left-color: #f0d394;
+      transform: translateX(4px);
+    }
+    .skill-btn:disabled {
+      opacity: 0.38;
+      cursor: not-allowed;
+    }
+    .skill-meta {
+      font-size: 11px;
+      color: #cfc4b0;
+      white-space: nowrap;
+    }
+
+    /* 浮動傷害數字 */
+    #float-layer {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      overflow: hidden;
+      z-index: 18;
+    }
+    .float-text {
+      position: absolute;
+      font-weight: 700;
+      font-size: clamp(16px, 1.8vw, 26px);
+      text-shadow: 0 2px 10px rgba(0, 0, 0, 0.95);
+      transform: translate(-50%, -50%);
+      animation: floatUp 0.95s ease-out forwards;
+      white-space: nowrap;
+    }
+    @keyframes floatUp {
+      0% { opacity: 1; transform: translate(-50%, -40%) scale(1.1); }
+      20% { transform: translate(-50%, -65%) scale(1); }
+      100% { opacity: 0; transform: translate(-50%, -135%) scale(0.92); }
+    }
+
+    /* 右上角簡潔操作 */
+    #top-controls {
+      position: absolute;
+      top: 4%;
+      right: 3%;
+      display: flex;
+      gap: 8px;
+      z-index: 25;
+    }
+    .ctrl-btn {
+      padding: 5px 11px;
+      background: rgba(14, 12, 18, 0.72);
+      border: 1px solid rgba(185, 175, 170, 0.32);
+      color: #d6d0ca;
+      font-size: 12px;
+      letter-spacing: 0.08em;
+      cursor: pointer;
+    }
+    .ctrl-btn:hover { background: rgba(45, 38, 52, 0.88); }
+
+    /* 回合與格擋提示 */
+    #turn-hint {
+      position: absolute;
+      right: 3.5%;
+      bottom: 4.5%;
+      font-size: clamp(11px, 1vw, 14px);
+      letter-spacing: 0.12em;
+      color: rgba(220, 214, 206, 0.8);
+      text-shadow: 0 2px 8px rgba(0,0,0,0.9);
+      pointer-events: none;
+      z-index: 10;
+    }
+
+    /* 勝負覆蓋層 */
+    #end-overlay {
+      position: absolute;
+      inset: 0;
+      background: rgba(8, 6, 10, 0.78);
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 18px;
+      z-index: 40;
+    }
+    #end-overlay.show { display: flex; }
+    #end-title {
+      font-size: clamp(28px, 4vw, 52px);
+      letter-spacing: 0.3em;
+      color: #f0dfbd;
+      text-shadow: 0 0 24px rgba(240, 223, 189, 0.35);
+    }
+    #end-btn {
+      padding: 10px 28px;
+      font-size: 15px;
+      letter-spacing: 0.2em;
+      background: rgba(34, 28, 38, 0.9);
+      border: 1px solid #d7c090;
+      color: #f4e6c7;
+      cursor: pointer;
+    }
+
+    /* 直屏提示（可略過） */
+    #rotate-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(5, 4, 8, 0.94);
+      color: #e6dfd5;
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 16px;
+      z-index: 100;
+      text-align: center;
+      padding: 24px;
+    }
+    @media (orientation: portrait) and (max-width: 768px) {
+      #rotate-overlay { display: flex; }
+    }
+    #rotate-overlay.dismissed { display: none !important; }
+  </style>
+</head>
+<body>
+  <div id="rotate-overlay">
+    <div style="font-size: 20px; letter-spacing: 0.2em;">請旋轉至橫屏遊玩</div>
+    <div style="font-size: 13px; color: #a89f96;">本對決採用 16:9 寬螢幕斜角過肩視角</div>
+    <button class="ctrl-btn" id="dismiss-rotate">仍以目前畫面繼續</button>
+  </div>
+
+  <div id="stage-container">
+    <canvas id="game-canvas"></canvas>
+    <div id="vignette"></div>
+
+    <div id="boss-hud">
+      <div id="boss-name">腐蝕黑騎士 <span id="boss-phase-tag">第一階段 · 鏽蝕鐵甲</span></div>
+      <div class="bar-track"><div id="boss-hp-fill" class="bar-fill"></div></div>
+      <div id="boss-hp-text">1000 / 1000</div>
+    </div>
+
+    <div id="top-controls">
+      <button class="ctrl-btn" id="btn-cam">切換視角</button>
+      <button class="ctrl-btn" id="btn-restart">重新開始</button>
+    </div>
+
+    <div id="action-banner"></div>
+    <div id="float-layer"></div>
+
+    <div id="skill-panel">
+      <button class="skill-btn" data-skill="normal">
+        <span>普通攻擊</span>
+        <span class="skill-meta">0 能量 · 30 傷</span>
+      </button>
+      <button class="skill-btn" data-skill="buff">
+        <span>劍意強化</span>
+        <span class="skill-meta">2 能量 · +30% / 3回合</span>
+      </button>
+      <button class="skill-btn" data-skill="advanced">
+        <span>進階斬擊</span>
+        <span class="skill-meta">2 能量 · 68 傷</span>
+      </button>
+      <button class="skill-btn" data-skill="ultimate">
+        <span>終極奧義</span>
+        <span class="skill-meta">4 能量 · 135 傷</span>
+      </button>
+    </div>
+
+    <div id="player-hud">
+      <div class="hud-label"><span>神殿決鬥者（1.7m）</span><span id="player-hp-text">120 / 120</span></div>
+      <div class="bar-track"><div id="player-hp-fill" class="bar-fill"></div></div>
+      <div class="bar-track" id="player-stamina-track"><div id="player-stamina-fill" class="bar-fill"></div></div>
+      <div id="energy-row">
+        <span>能量</span>
+        <div class="energy-pip"></div>
+        <div class="energy-pip"></div>
+        <div class="energy-pip"></div>
+        <div class="energy-pip"></div>
+        <span id="buff-badge">強化 +30% (3)</span>
+      </div>
+    </div>
+
+    <div id="turn-hint">點擊畫面或按空白鍵格擋</div>
+
+    <div id="end-overlay">
+      <div id="end-title">決鬥結束</div>
+      <button id="end-btn">再次挑戰</button>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+  <script>
+    (() => {
+      const stage = document.getElementById('stage-container');
+      const canvas = document.getElementById('game-canvas');
+      const bossHpFill = document.getElementById('boss-hp-fill');
+      const bossHpText = document.getElementById('boss-hp-text');
+      const bossPhaseTag = document.getElementById('boss-phase-tag');
+      const playerHpFill = document.getElementById('player-hp-fill');
+      const playerHpText = document.getElementById('player-hp-text');
+      const staminaFill = document.getElementById('player-stamina-fill');
+      const energyPips = document.querySelectorAll('.energy-pip');
+      const buffBadge = document.getElementById('buff-badge');
+      const skillPanel = document.getElementById('skill-panel');
+      const skillBtns = document.querySelectorAll('.skill-btn');
+      const actionBanner = document.getElementById('action-banner');
+      const floatLayer = document.getElementById('float-layer');
+      const turnHint = document.getElementById('turn-hint');
+      const endOverlay = document.getElementById('end-overlay');
+      const endTitle = document.getElementById('end-title');
+
+      document.getElementById('dismiss-rotate').addEventListener('click', () => {
+        document.getElementById('rotate-overlay').classList.add('dismissed');
+      });
+
+      // --- Web Audio 程序化音效 ---
+      let audioCtx = null;
+      function ensureAudio() {
+        if (!audioCtx) {
+          const Ctx = window.AudioContext || window.webkitAudioContext;
+          if (Ctx) audioCtx = new Ctx();
+        }
+        if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+      }
+      function playTone(freq, endFreq, dur, type = 'triangle', gainVal = 0.14) {
+        if (!audioCtx) return;
+        const t = audioCtx.currentTime;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, t);
+        if (endFreq) osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), t + dur);
+        gain.gain.setValueAtTime(gainVal, t);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(t);
+        osc.stop(t + dur);
+      }
+      function sfxClash(perfect = false) {
+        playTone(perfect ? 920 : 420, perfect ? 260 : 120, perfect ? 0.28 : 0.16, 'sawtooth', perfect ? 0.16 : 0.1);
+        if (perfect) playTone(1380, 620, 0.34, 'triangle', 0.12);
+      }
+      function sfxHit() { playTone(140, 42, 0.22, 'sawtooth', 0.18); }
+      function sfxSwing() { playTone(260, 90, 0.18, 'sine', 0.08); }
+      function sfxCounter() {
+        playTone(440, 880, 0.45, 'triangle', 0.15);
+        playTone(660, 1320, 0.5, 'sine', 0.11);
+      }
+
+      // --- Three.js 場景設定 ---
+      const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.08;
+
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x0c0a11);
+      scene.fog = new THREE.FogExp2(0x13101a, 0.042);
+
+      const camera = new THREE.PerspectiveCamera(44, 16 / 9, 0.1, 100);
+      const camModes = [
+        { pos: new THREE.Vector3(-6.2, 2.25, 6.4), look: new THREE.Vector3(0.8, 1.55, -0.6) },
+        { pos: new THREE.Vector3(0.0, 2.35, 10.6), look: new THREE.Vector3(0.0, 1.45, 0.0) }
+      ];
+      let camModeIdx = 0;
+      const currentCamLook = camModes[0].look.clone();
+      camera.position.copy(camModes[0].pos);
+      camera.lookAt(currentCamLook);
+
+      // 燈光：冷月光 + 暗紅/紫腐蝕氛圍
+      scene.add(new THREE.HemisphereLight(0x8a95ad, 0x1a1518, 0.72));
+      const keyLight = new THREE.DirectionalLight(0xd9d2c5, 1.75);
+      keyLight.position.set(-7, 11, 8);
+      keyLight.castShadow = true;
+      keyLight.shadow.mapSize.set(1024, 1024);
+      scene.add(keyLight);
+
+      const rimLight = new THREE.DirectionalLight(0x9a4862, 1.15);
+      rimLight.position.set(8, 6, -6);
+      scene.add(rimLight);
+
+      const coreLight = new THREE.PointLight(0x8f2944, 0.0, 9);
+      scene.add(coreLight);
+
+      // 潮濕石地板（1 單位 ≈ 1 公尺）
+      const floor = new THREE.Mesh(
+        new THREE.PlaneGeometry(46, 36),
+        new THREE.MeshStandardMaterial({ color: 0x1d1b20, roughness: 0.36, metalness: 0.35 })
+      );
+      floor.rotation.x = -Math.PI / 2;
+      floor.receiveShadow = true;
+      scene.add(floor);
+
+      // 神殿殘破石柱
+      const pillarMat = new THREE.MeshStandardMaterial({ color: 0x262329, roughness: 0.88, metalness: 0.08 });
+      [[-8.5, -5.5, 9], [-3.2, -7.2, 11], [3.5, -7.8, 10], [8.8, -5.8, 8.5], [10.5, 1.5, 7]].forEach(([x, z, h]) => {
+        const p = new THREE.Mesh(new THREE.BoxGeometry(1.15, h, 1.15), pillarMat);
+        p.position.set(x, h / 2, z);
+        p.castShadow = true;
+        p.receiveShadow = true;
+        scene.add(p);
+      });
+
+      // ==========================================================
+      // 玩家模型：男性中世紀現實主義騎士（身高約 1.70 公尺）
+      // 比例：腿部 0.82m + 軀幹胸甲 0.56m + 頭盔 0.28m（含頸部銜接 ≈ 1.70m）
+      // ==========================================================
+      const PLAYER_BASE_POS = new THREE.Vector3(-2.65, 0, 0.85);
+      const PLAYER_BASE_YAW = 0.52;
+      const playerGroup = new THREE.Group();
+      playerGroup.position.copy(PLAYER_BASE_POS);
+      playerGroup.rotation.y = PLAYER_BASE_YAW;
+      scene.add(playerGroup);
+
+      const pPlateMat = new THREE.MeshStandardMaterial({ color: 0x868e98, roughness: 0.34, metalness: 0.82 });
+      const pGambesonMat = new THREE.MeshStandardMaterial({ color: 0x2b2d34, roughness: 0.85, metalness: 0.12 });
+      const pLeatherMat = new THREE.MeshStandardMaterial({ color: 0x3b2c23, roughness: 0.72, metalness: 0.15 });
+
+      const pHipPivot = new THREE.Group();
+      pHipPivot.position.set(0, 0.82, 0);
+      playerGroup.add(pHipPivot);
+
+      // 雙腿與具足（0.00 -> 0.82m）
+      const pLegL = new THREE.Group();
+      pLegL.position.set(-0.12, 0.82, 0);
+      const thighL = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.072, 0.42, 8), pGambesonMat);
+      thighL.position.y = -0.21;
+      const greaveL = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.058, 0.40, 8), pPlateMat);
+      greaveL.position.y = -0.62;
+      greaveL.castShadow = true;
+      pLegL.add(thighL, greaveL);
+
+      const pLegR = new THREE.Group();
+      pLegR.position.set(0.12, 0.82, 0);
+      const thighR = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.072, 0.42, 8), pGambesonMat);
+      thighR.position.y = -0.21;
+      const greaveR = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.058, 0.40, 8), pPlateMat);
+      greaveR.position.y = -0.62;
+      greaveR.castShadow = true;
+      pLegR.add(thighR, greaveR);
+      playerGroup.add(pLegL, pLegR);
+
+      // 腰帶與胸甲軀幹
+      const pWaist = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.17, 0.16, 10), pLeatherMat);
+      pWaist.position.y = 0.08;
+      pHipPivot.add(pWaist);
+
+      const pTorsoPivot = new THREE.Group();
+      pTorsoPivot.position.set(0, 0.16, 0);
+      pHipPivot.add(pTorsoPivot);
+
+      const pCuirass = new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.18, 0.44, 10), pPlateMat);
+      pCuirass.position.y = 0.22;
+      pCuirass.scale.set(1.12, 1, 0.78);
+      pCuirass.castShadow = true;
+      pTorsoPivot.add(pCuirass);
+
+      // 頭盔（頂部約 1.70m）
+      const pHelm = new THREE.Mesh(new THREE.SphereGeometry(0.135, 14, 12), pPlateMat);
+      pHelm.position.set(0, 0.56, 0.01);
+      pHelm.scale.set(0.95, 1.08, 1.05);
+      pHelm.castShadow = true;
+      const pVisorSlit = new THREE.Mesh(
+        new THREE.BoxGeometry(0.14, 0.022, 0.04),
+        new THREE.MeshBasicMaterial({ color: 0x090a0d })
+      );
+      pVisorSlit.position.set(0, 0.56, 0.13);
+      pTorsoPivot.add(pHelm, pVisorSlit);
+
+      // 玩家右臂與中世紀直長劍
+      const pArmPivot = new THREE.Group();
+      pArmPivot.position.set(0.24, 0.39, 0.02);
+      pTorsoPivot.add(pArmPivot);
+
+      const pPauldronR = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), pPlateMat);
+      pPauldronR.position.set(0.02, 0, 0);
+      const pForearmR = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.048, 0.34, 8), pPlateMat);
+      pForearmR.position.set(0.02, -0.17, 0.04);
+      pForearmR.rotation.x = -0.25;
+      pArmPivot.add(pPauldronR, pForearmR);
+
+      const pSwordGroup = new THREE.Group();
+      pSwordGroup.position.set(0.02, -0.32, 0.12);
+      pArmPivot.add(pSwordGroup);
+
+      const pCrossguard = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.035, 0.05), pPlateMat);
+      const pBladeMat = new THREE.MeshStandardMaterial({ color: 0xd8dfe6, roughness: 0.18, metalness: 0.92 });
+      const pBlade = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.96, 0.016), pBladeMat);
+      pBlade.position.set(0, 0.50, 0);
+      pBlade.castShadow = true;
+      pSwordGroup.add(pCrossguard, pBlade);
+
+      // 劍尖世界座標追蹤點（同步攻擊判定與刀光）
+      const pBladeTipMarker = new THREE.Object3D();
+      pBladeTipMarker.position.set(0, 0.98, 0);
+      pSwordGroup.add(pBladeTipMarker);
+
+      // 玩家金色反擊弧光
+      const pSlashGlow = new THREE.Mesh(
+        new THREE.TorusGeometry(1.15, 0.045, 6, 20, Math.PI * 0.72),
+        new THREE.MeshBasicMaterial({ color: 0xf4dc98, transparent: true, opacity: 0 })
+      );
+      pSlashGlow.position.set(0.65, 1.25, 0.25);
+      pSlashGlow.rotation.z = -0.55;
+      playerGroup.add(pSlashGlow);
+
+      // ==========================================================
+      // BOSS 模型：腐蝕黑騎士（身高約 2.50 公尺，身材魁梧、巨大、手持長劍）
+      // 比例：腿部 1.15m + 巨型軀幹 0.92m + 頭盔 0.43m（總高 ≈ 2.50m）
+      // ==========================================================
+      const BOSS_BASE_POS = new THREE.Vector3(2.35, 0, -0.75);
+      const BOSS_BASE_YAW = -0.52;
+      const bossGroup = new THREE.Group();
+      bossGroup.position.copy(BOSS_BASE_POS);
+      bossGroup.rotation.y = BOSS_BASE_YAW;
+      scene.add(bossGroup);
+
+      const bArmorMat = new THREE.MeshStandardMaterial({ color: 0x382e2e, roughness: 0.52, metalness: 0.78 });
+      const bRustMat = new THREE.MeshStandardMaterial({ color: 0x5d3529, roughness: 0.78, metalness: 0.45 });
+      const bCoreMat = new THREE.MeshStandardMaterial({
+        color: 0x240c29, emissive: 0x7b2255, emissiveIntensity: 0.25, roughness: 0.2, metalness: 0.5
+      });
+
+      const bHipPivot = new THREE.Group();
+      bHipPivot.position.set(0, 1.15, 0);
+      bossGroup.add(bHipPivot);
+
+      // 魁梧巨腿（0.00 -> 1.15m）
+      const bLegL = new THREE.Group();
+      bLegL.position.set(-0.24, 1.15, 0);
+      const bThighL = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.58, 0.26), bArmorMat);
+      bThighL.position.y = -0.29;
+      const bGreaveL = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.57, 0.24), bRustMat);
+      bGreaveL.position.y = -0.86;
+      bGreaveL.castShadow = true;
+      bLegL.add(bThighL, bGreaveL);
+
+      const bLegR = new THREE.Group();
+      bLegR.position.set(0.24, 1.15, 0);
+      const bThighR = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.58, 0.26), bArmorMat);
+      bThighR.position.y = -0.29;
+      const bGreaveR = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.57, 0.24), bRustMat);
+      bGreaveR.position.y = -0.86;
+      bGreaveR.castShadow = true;
+      bLegR.add(bThighR, bGreaveR);
+      bossGroup.add(bLegL, bLegR);
+
+      // 魁梧軀幹與腐蝕核心
+      const bTorsoPivot = new THREE.Group();
+      bTorsoPivot.position.set(0, 0.05, 0);
+      bHipPivot.add(bTorsoPivot);
+
+      const bTorso = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.88, 0.58), bArmorMat);
+      bTorso.position.y = 0.44;
+      bTorso.castShadow = true;
+      bTorsoPivot.add(bTorso);
+
+      const bCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 1), bCoreMat);
+      bCore.position.set(0, 0.46, 0.26);
+      bTorsoPivot.add(bCore);
+
+      // 巨型雙肩甲（第二階段左肩甲碎裂）
+      const bShoulderL = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.36, 0.48), bRustMat);
+      bShoulderL.position.set(-0.62, 0.78, 0);
+      bShoulderL.castShadow = true;
+      const bShoulderR = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.36, 0.48), bRustMat);
+      bShoulderR.position.set(0.62, 0.78, 0);
+      bShoulderR.castShadow = true;
+      bTorsoPivot.add(bShoulderL, bShoulderR);
+
+      // 巨型頭盔（頂部約 2.50m）
+      const bHelm = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.46, 6), bArmorMat);
+      bHelm.position.set(0, 1.11, 0);
+      bHelm.castShadow = true;
+      bTorsoPivot.add(bHelm);
+
+      // Boss 持劍手臂與巨型長劍（完全受肢體運動學驅動）
+      const bArmPivot = new THREE.Group();
+      bArmPivot.position.set(-0.56, 0.72, 0.08);
+      bTorsoPivot.add(bArmPivot);
+
+      const bForearm = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.56, 0.22), bArmorMat);
+      bForearm.position.set(0, -0.26, 0.08);
+      bForearm.rotation.x = -0.35;
+      bForearm.castShadow = true;
+      bArmPivot.add(bForearm);
+
+      const bSwordGroup = new THREE.Group();
+      bSwordGroup.position.set(0, -0.50, 0.20);
+      bArmPivot.add(bSwordGroup);
+
+      const bGuard = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.06, 0.12), bRustMat);
+      const bSwordBlade = new THREE.Mesh(
+        new THREE.BoxGeometry(0.11, 1.82, 0.032),
+        new THREE.MeshStandardMaterial({ color: 0x52484a, roughness: 0.38, metalness: 0.86 })
+      );
+      bSwordBlade.position.set(0, 0.94, 0);
+      bSwordBlade.castShadow = true;
+      bSwordGroup.add(bGuard, bSwordBlade);
+
+      // 劍尖世界座標追蹤點（驅動命中判定與火花位置）
+      const bBladeTipMarker = new THREE.Object3D();
+      bBladeTipMarker.position.set(0, 1.85, 0);
+      bSwordGroup.add(bBladeTipMarker);
+
+      // 劍尖微光（物理反光提示，非 UI 警示圈）
+      const glintLight = new THREE.PointLight(0xffffff, 0, 3.5);
+      glintLight.position.copy(bBladeTipMarker.position);
+      bSwordGroup.add(glintLight);
+
+      // 粒子火花
+      const sparks = [];
+      const sparkGeo = new THREE.BoxGeometry(0.06, 0.06, 0.16);
+      function spawnSparks(pos, colorHex, count = 12) {
+        const mat = new THREE.MeshBasicMaterial({ color: colorHex });
+        for (let i = 0; i < count; i++) {
+          const m = new THREE.Mesh(sparkGeo, mat);
+          m.position.copy(pos);
+          scene.add(m);
+          sparks.push({
+            mesh: m,
+            vel: new THREE.Vector3((Math.random() - 0.5) * 6.5, Math.random() * 4.5 + 1, (Math.random() - 0.5) * 4.5),
+            life: 0.35 + Math.random() * 0.25
+          });
+        }
+      }
+
+      // 3D -> 舞台 2D 座標投影
+      function projectToStage(worldPos) {
+        const v = worldPos.clone().project(camera);
+        return {
+          x: (v.x * 0.5 + 0.5) * stage.clientWidth,
+          y: (-v.y * 0.5 + 0.5) * stage.clientHeight
+        };
+      }
+      function spawnFloatText(worldPos, text, color = '#f3e4c2') {
+        const p = projectToStage(worldPos);
+        const el = document.createElement('div');
+        el.className = 'float-text';
+        el.textContent = text;
+        el.style.left = `${p.x}px`;
+        el.style.top = `${p.y}px`;
+        el.style.color = color;
+        floatLayer.appendChild(el);
+        setTimeout(() => el.remove(), 950);
+      }
+      let bannerTimer = null;
+      function showBanner(msg, dur = 1200) {
+        actionBanner.textContent = msg;
+        actionBanner.classList.add('show');
+        clearTimeout(bannerTimer);
+        bannerTimer = setTimeout(() => actionBanner.classList.remove('show'), dur);
+      }
+
+      // --- 遊戲狀態與數值（1000 HP 兩階段 + 玩家傷害 x1.5） ---
+      const state = {
+        bossHp: 1000,
+        bossMaxHp: 1000,
+        phase: 1,
+        playerHp: 120,
+        playerMaxHp: 120,
+        stamina: 100,
+        maxStamina: 100,
+        energy: 1,
+        maxEnergy: 4,
+        buffTurns: 0,
+        turn: 'player', // 'player' | 'boss' | 'anim' | 'end'
+        bossQueue: [],
+        activeAttack: null,
+        playerAttackAnim: null, // { skill, t, dur, dmg, hitDone }
+        perfectCount: 0,
+        allPerfectSoFar: true,
+        blockInputTime: -99,
+        blockAnimTimer: 0,
+        shakeTime: 0,
+        elapsed: 0
+      };
+
+      function updateHUD() {
+        bossHpFill.style.width = `${Math.max(0, (state.bossHp / state.bossMaxHp) * 100)}%`;
+        bossHpText.textContent = `${Math.max(0, Math.round(state.bossHp))} / ${state.bossMaxHp}`;
+        bossPhaseTag.textContent = state.phase === 1 ? '第一階段 · 鏽蝕鐵甲' : '第二階段 · 裂甲狂暴';
+        bossPhaseTag.style.color = state.phase === 1 ? '#c8a8a0' : '#d85cf0';
+
+        playerHpFill.style.width = `${Math.max(0, (state.playerHp / state.playerMaxHp) * 100)}%`;
+        playerHpText.textContent = `${Math.max(0, Math.round(state.playerHp))} / ${state.playerMaxHp}`;
+        staminaFill.style.width = `${Math.max(0, (state.stamina / state.maxStamina) * 100)}%`;
+
+        energyPips.forEach((pip, i) => pip.classList.toggle('active', i < state.energy));
+        if (state.buffTurns > 0) {
+          buffBadge.style.display = 'inline-block';
+          buffBadge.textContent = `強化 +30% (${state.buffTurns})`;
+        } else {
+          buffBadge.style.display = 'none';
+        }
+
+        const showSkills = state.turn === 'player';
+        skillPanel.classList.toggle('visible', showSkills);
+        if (showSkills) {
+          skillBtns.forEach(btn => {
+            const s = btn.dataset.skill;
+            if (s === 'buff' || s === 'advanced') btn.disabled = state.energy < 2;
+            else if (s === 'ultimate') btn.disabled = state.energy < 4;
+            else btn.disabled = false;
+          });
+          turnHint.textContent = '請選擇主角肩膀旁的技能';
+        } else if (state.turn === 'boss') {
+          turnHint.textContent = '點擊畫面或按空白鍵格擋';
+        } else {
+          turnHint.textContent = '';
+        }
+      }
+
+      function checkPhaseTransition() {
+        if (state.phase === 1 && state.bossHp <= 500 && state.bossHp > 0) {
+          state.phase = 2;
+          bCoreMat.emissive.setHex(0xaa28ee);
+          bCoreMat.emissiveIntensity = 1.8;
+          bShoulderL.visible = false;
+          coreLight.color.setHex(0xa832f0);
+          coreLight.intensity = 3.2;
+          state.shakeTime = 0.45;
+          showBanner('裝甲碎裂 · 狂暴階段', 1600);
+          sfxHit();
+          spawnSparks(new THREE.Vector3(2.35, 1.6, -0.75), 0xc05cff, 26);
+        }
+      }
+
+      function checkEnd() {
+        if (state.bossHp <= 0) {
+          state.turn = 'end';
+          endTitle.textContent = '黑騎士隕落';
+          endOverlay.classList.add('show');
+          updateHUD();
+          return true;
+        }
+        if (state.playerHp <= 0) {
+          state.turn = 'end';
+          endTitle.textContent = '決鬥失敗';
+          endOverlay.classList.add('show');
+          updateHUD();
+          return true;
+        }
+        return false;
+      }
+
+      // --- 玩家技能（肢體與攻擊完全一致） ---
+      function useSkill(skill) {
+        if (state.turn !== 'player') return;
+        ensureAudio();
+        state.turn = 'anim';
+        updateHUD();
+
+        const mult = state.buffTurns > 0 ? 1.3 : 1;
+        let dmg = 0;
+
+        if (skill === 'normal') {
+          dmg = 30;
+          sfxSwing();
+        } else if (skill === 'buff') {
+          if (state.energy < 2) return;
+          state.energy -= 2;
+          state.buffTurns = 3;
+          showBanner('劍意強化 +30%', 900);
+          sfxCounter();
+          spawnFloatText(new THREE.Vector3(-2.4, 2.0, 0.8), '強化 3 回合', '#f3dfb0');
+          setTimeout(startBossTurn, 850);
+          return;
+        } else if (skill === 'advanced') {
+          if (state.energy < 2) return;
+          state.energy -= 2;
+          dmg = Math.round(68 * mult);
+          sfxClash(true);
+        } else if (skill === 'ultimate') {
+          if (state.energy < 4) return;
+          state.energy -= 4;
+          dmg = Math.round(135 * mult);
+          sfxCounter();
+        }
+
+        if (state.buffTurns > 0) {
+          state.buffTurns = Math.max(0, state.buffTurns - 1);
+        }
+
+        state.playerAttackAnim = {
+          skill,
+          t: 0,
+          dur: skill === 'ultimate' ? 0.68 : 0.52,
+          dmg,
+          hitDone: false
+        };
+      }
+
+      skillBtns.forEach(btn => btn.addEventListener('click', () => useSkill(btn.dataset.skill)));
+
+      // --- Boss 回合與攻擊佇列（嚴格對應肢體與動畫進度） ---
+      function startBossTurn() {
+        state.turn = 'boss';
+        state.perfectCount = 0;
+        state.allPerfectSoFar = true;
+        state.bossQueue = [];
+
+        if (state.phase === 1) {
+          const count = Math.random() < 0.5 ? 2 : 3;
+          for (let i = 0; i < count; i++) {
+            state.bossQueue.push({
+              windup: 0.72, swing: 0.22, recover: 0.45,
+              damage: 20, perfectWindow: 0.35, staminaCost: 18, feint: false
+            });
+          }
+        } else {
+          const count = Math.random() < 0.5 ? 3 : 4;
+          for (let i = 0; i < count; i++) {
+            const isFeint = i === 1 && Math.random() < 0.45;
+            const isFast = Math.random() < 0.5;
+            state.bossQueue.push({
+              windup: isFast ? 0.48 : 0.78,
+              swing: isFast ? 0.16 : 0.24,
+              recover: 0.38,
+              damage: isFast ? 24 : 30,
+              perfectWindow: isFast ? 0.28 : 0.35,
+              staminaCost: isFast ? 22 : 28,
+              feint: isFeint
+            });
+          }
+        }
+        nextBossAttack();
+        updateHUD();
+      }
+
+      function nextBossAttack() {
+        if (state.turn !== 'boss') return;
+        if (state.bossQueue.length === 0) {
+          finishBossTurn();
+          return;
+        }
+        state.activeAttack = { ...state.bossQueue.shift(), t: 0, resolved: false };
+      }
+
+      function triggerBlock() {
+        if (state.turn !== 'boss') return;
+        ensureAudio();
+        if (state.stamina < 8) {
+          spawnFloatText(new THREE.Vector3(-2.5, 1.8, 0.9), '耐力不足', '#c97b7b');
+          return;
+        }
+        state.blockInputTime = state.elapsed;
+        state.blockAnimTimer = 0.28;
+      }
+
+      canvas.addEventListener('pointerdown', triggerBlock);
+      window.addEventListener('keydown', e => {
+        if (e.code === 'Space') { e.preventDefault(); triggerBlock(); }
+      });
+
+      function finishBossTurn() {
+        if (state.allPerfectSoFar && state.perfectCount > 0) {
+          const counterDmg = Math.min(115, state.perfectCount * 23);
+          state.energy = Math.min(state.maxEnergy, state.energy + 1);
+          showBanner(`完美反擊！${counterDmg} 傷害`, 1250);
+          sfxCounter();
+          pSlashGlow.material.opacity = 1;
+          const tipPos = new THREE.Vector3();
+          pBladeTipMarker.getWorldPosition(tipPos);
+          spawnSparks(tipPos, 0xf6de97, 26);
+          state.bossHp = Math.max(0, state.bossHp - counterDmg);
+          spawnFloatText(new THREE.Vector3(2.1, 2.3, -0.6), `反擊 -${counterDmg}`, '#ffe18b');
+          checkPhaseTransition();
+          setTimeout(() => { pSlashGlow.material.opacity = 0; }, 380);
+          if (checkEnd()) return;
+        }
+
+        state.energy = Math.min(state.maxEnergy, state.energy + 1);
+        state.turn = 'player';
+        updateHUD();
+      }
+
+      // --- 按鈕控制 ---
+      document.getElementById('btn-cam').addEventListener('click', () => {
+        camModeIdx = (camModeIdx + 1) % camModes.length;
+      });
+      function resetGame() {
+        state.bossHp = 1000;
+        state.phase = 1;
+        state.playerHp = 120;
+        state.stamina = 100;
+        state.energy = 1;
+        state.buffTurns = 0;
+        state.turn = 'player';
+        state.activeAttack = null;
+        state.playerAttackAnim = null;
+        state.bossQueue = [];
+        bCoreMat.emissive.setHex(0x7b2255);
+        bCoreMat.emissiveIntensity = 0.25;
+        bShoulderL.visible = true;
+        coreLight.intensity = 0;
+        pSlashGlow.material.opacity = 0;
+        endOverlay.classList.remove('show');
+        updateHUD();
+      }
+      document.getElementById('btn-restart').addEventListener('click', resetGame);
+      document.getElementById('end-btn').addEventListener('click', resetGame);
+
+      // --- 主循環：肢體、劍刃軌跡與攻擊判定完全同步 ---
+      let lastTime = performance.now();
+      function resize() {
+        const w = stage.clientWidth;
+        const h = stage.clientHeight;
+        renderer.setSize(w, h, false);
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+      }
+      window.addEventListener('resize', resize);
+      resize();
+      updateHUD();
+
+      function animate(now) {
+        requestAnimationFrame(animate);
+        const dt = Math.min(0.05, (now - lastTime) / 1000);
+        lastTime = now;
+        state.elapsed += dt;
+
+        // 預設呼吸與姿勢重置
+        playerGroup.position.lerp(PLAYER_BASE_POS, 0.16);
+        playerGroup.rotation.y += (PLAYER_BASE_YAW - playerGroup.rotation.y) * 0.16;
+        pHipPivot.position.y += (0.82 - pHipPivot.position.y) * 0.2;
+        pTorsoPivot.rotation.set(0.04, Math.sin(state.elapsed * 1.6) * 0.04, 0);
+        pArmPivot.rotation.set(-0.45, 0.1, 0);
+        pSwordGroup.rotation.set(0.35, 0, -0.2);
+        pLegL.rotation.x *= 0.8;
+        pLegR.rotation.x *= 0.8;
+
+        bossGroup.position.lerp(BOSS_BASE_POS, 0.16);
+        bossGroup.rotation.y += (BOSS_BASE_YAW - bossGroup.rotation.y) * 0.16;
+        bHipPivot.position.y += (1.15 - bHipPivot.position.y) * 0.2;
+        bTorsoPivot.rotation.set(0.06, Math.sin(state.elapsed * 1.2) * 0.05, 0);
+        bArmPivot.rotation.set(-0.35, 0, 0);
+        bSwordGroup.rotation.set(0.25, 0, 0);
+        bLegL.rotation.x *= 0.8;
+        bLegR.rotation.x *= 0.8;
+        glintLight.intensity = 0;
+
+        // 耐力自然回復
+        if (state.turn !== 'boss' || !state.activeAttack) {
+          state.stamina = Math.min(state.maxStamina, state.stamina + 24 * dt);
+        }
+
+        // 1. 玩家攻擊肢體運動學與命中同步
+        if (state.playerAttackAnim) {
+          const pa = state.playerAttackAnim;
+          pa.t += dt;
+          const u = Math.min(1, pa.t / pa.dur);
+
+          if (u < 0.35) {
+            // 踏步蓄力 + 轉腰舉劍
+            const k = u / 0.35;
+            playerGroup.position.x = PLAYER_BASE_POS.x + 0.55 * k;
+            playerGroup.position.z = PLAYER_BASE_POS.z - 0.28 * k;
+            pLegL.rotation.x = -0.35 * k;
+            pLegR.rotation.x = 0.28 * k;
+            pTorsoPivot.rotation.y = -0.35 * k;
+            pArmPivot.rotation.x = -0.45 - 1.15 * k;
+            pSwordGroup.rotation.x = 0.35 - 0.55 * k;
+          } else if (u < 0.65) {
+            // 揮劍斬擊（身體前傾、手臂帶動長劍揮出）
+            const k = (u - 0.35) / 0.30;
+            playerGroup.position.x = PLAYER_BASE_POS.x + 0.55 + 0.45 * k;
+            playerGroup.position.z = PLAYER_BASE_POS.z - 0.28 - 0.24 * k;
+            pTorsoPivot.rotation.x = 0.24 * k;
+            pTorsoPivot.rotation.y = -0.35 + 0.85 * k;
+            pArmPivot.rotation.x = -1.60 + 2.35 * k;
+            pSwordGroup.rotation.x = -0.20 + 0.95 * k;
+
+            if (pa.skill === 'ultimate') {
+              pSlashGlow.material.opacity = 0.88 * Math.sin(k * Math.PI);
+            }
+
+            // 當劍身揮至命中點（k >= 0.65）執行傷害與火花
+            if (!pa.hitDone && k >= 0.65) {
+              pa.hitDone = true;
+              const hitWorld = new THREE.Vector3();
+              pBladeTipMarker.getWorldPosition(hitWorld);
+              state.bossHp = Math.max(0, state.bossHp - pa.dmg);
+              state.shakeTime = pa.skill === 'ultimate' ? 0.32 : 0.18;
+              spawnSparks(hitWorld, pa.skill === 'ultimate' ? 0xffdf85 : 0xeef3f8, pa.skill === 'ultimate' ? 24 : 14);
+              spawnFloatText(hitWorld, `-${pa.dmg}`, pa.skill === 'ultimate' ? '#ffd97d' : '#f2ede6');
+              bTorsoPivot.rotation.y = 0.32;
+              checkPhaseTransition();
+              updateHUD();
+            }
+          } else {
+            // 收招回位
+            const k = (u - 0.65) / 0.35;
+            playerGroup.position.x = THREE.MathUtils.lerp(PLAYER_BASE_POS.x + 1.0, PLAYER_BASE_POS.x, k);
+            playerGroup.position.z = THREE.MathUtils.lerp(PLAYER_BASE_POS.z - 0.52, PLAYER_BASE_POS.z, k);
+            pTorsoPivot.rotation.x = 0.24 * (1 - k);
+            pTorsoPivot.rotation.y = 0.50 * (1 - k);
+            pArmPivot.rotation.x = THREE.MathUtils.lerp(0.75, -0.45, k);
+            pSwordGroup.rotation.x = THREE.MathUtils.lerp(0.75, 0.35, k);
+            pSlashGlow.material.opacity = 0;
+          }
+
+          if (pa.t >= pa.dur) {
+            state.playerAttackAnim = null;
+            if (!checkEnd()) {
+              setTimeout(startBossTurn, 320);
+            }
+          }
+        }
+
+        // 2. Boss 攻擊肢體運動學與格擋判定同步
+        if (state.turn === 'boss' && state.activeAttack) {
+          const atk = state.activeAttack;
+          atk.t += dt;
+          const total = atk.windup + atk.swing + atk.recover;
+
+          if (atk.t < atk.windup) {
+            // 蓄力舉劍：重心微後仰、軀幹轉向、持劍臂抬起
+            const p = atk.t / atk.windup;
+            const e = p * p * (3 - 2 * p);
+            bossGroup.position.x = BOSS_BASE_POS.x + 0.35 * e;
+            bHipPivot.position.y = 1.15 - 0.08 * e;
+            bTorsoPivot.rotation.x = -0.14 * e;
+            bTorsoPivot.rotation.y = 0.32 * e;
+            bArmPivot.rotation.x = -0.35 - 1.55 * e;
+            bSwordGroup.rotation.x = 0.25 - 0.45 * e;
+            glintLight.intensity = p > 0.72 && !atk.feint ? (p - 0.72) * 16 : 0;
+          } else if (atk.feint) {
+            // 假動作：中途收回，不命中
+            glintLight.intensity = 0;
+            const p = Math.min(1, (atk.t - atk.windup) / (atk.swing + atk.recover));
+            const retract = 1 - p;
+            bossGroup.position.x = BOSS_BASE_POS.x + 0.35 * retract;
+            bTorsoPivot.rotation.x = -0.14 * retract;
+            bTorsoPivot.rotation.y = 0.32 * retract;
+            bArmPivot.rotation.x = -0.35 - 1.55 * retract;
+            bSwordGroup.rotation.x = 0.25 - 0.45 * retract;
+            if (!atk.resolved && atk.t >= atk.windup + 0.08) {
+              atk.resolved = true;
+              const tipPos = new THREE.Vector3();
+              bBladeTipMarker.getWorldPosition(tipPos);
+              spawnFloatText(tipPos, '虛招', '#c397d8');
+            }
+          } else if (atk.t < atk.windup + atk.swing) {
+            // 揮斬加速：巨步前踏、腰部發力、手臂與長劍同步劈下
+            glintLight.intensity = 0;
+            const p = (atk.t - atk.windup) / atk.swing;
+            bossGroup.position.x = THREE.MathUtils.lerp(BOSS_BASE_POS.x + 0.35, BOSS_BASE_POS.x - 0.85, p);
+            bossGroup.position.z = THREE.MathUtils.lerp(BOSS_BASE_POS.z, BOSS_BASE_POS.z + 0.45, p);
+            bLegL.rotation.x = -0.42 * p;
+            bLegR.rotation.x = 0.38 * p;
+            bHipPivot.position.y = 1.07 - 0.14 * Math.sin(p * Math.PI);
+            bTorsoPivot.rotation.x = -0.14 + 0.48 * p;
+            bTorsoPivot.rotation.y = 0.32 - 0.78 * p;
+            bArmPivot.rotation.x = -1.90 + 2.85 * p;
+            bSwordGroup.rotation.x = -0.20 + 0.85 * p;
+
+            if (!atk.resolved && p >= 0.72) {
+              atk.resolved = true;
+              const diff = state.elapsed - state.blockInputTime;
+              const hitPos = new THREE.Vector3();
+              bBladeTipMarker.getWorldPosition(hitPos);
+
+              if (diff >= 0 && diff <= atk.perfectWindow && state.stamina >= atk.staminaCost * 0.35) {
+                state.perfectCount++;
+                state.stamina = Math.min(state.maxStamina, state.stamina + 8);
+                sfxClash(true);
+                spawnSparks(hitPos, 0xf7fbff, 18);
+                spawnFloatText(hitPos, '完美格擋', '#f4dc98');
+                state.shakeTime = 0.14;
+              } else if (diff >= 0 && diff <= atk.perfectWindow + 0.45 && state.stamina >= atk.staminaCost) {
+                state.allPerfectSoFar = false;
+                state.stamina = Math.max(0, state.stamina - atk.staminaCost);
+                const dmg = Math.round(atk.damage * 0.42);
+                state.playerHp = Math.max(0, state.playerHp - dmg);
+                sfxClash(false);
+                spawnSparks(hitPos, 0xcfd6de, 10);
+                spawnFloatText(hitPos, `格擋 -${dmg}`, '#cfd6de');
+              } else {
+                state.allPerfectSoFar = false;
+                state.playerHp = Math.max(0, state.playerHp - atk.damage);
+                sfxHit();
+                spawnFloatText(hitPos, `-${atk.damage}`, '#e35f6b');
+                state.shakeTime = 0.25;
+              }
+              updateHUD();
+              if (checkEnd()) return;
+            }
+          } else {
+            // 收招恢復
+            const p = Math.min(1, (atk.t - atk.windup - atk.swing) / atk.recover);
+            bossGroup.position.x = THREE.MathUtils.lerp(BOSS_BASE_POS.x - 0.85, BOSS_BASE_POS.x, p);
+            bossGroup.position.z = THREE.MathUtils.lerp(BOSS_BASE_POS.z + 0.45, BOSS_BASE_POS.z, p);
+            bTorsoPivot.rotation.x = 0.34 * (1 - p);
+            bTorsoPivot.rotation.y = -0.46 * (1 - p);
+            bArmPivot.rotation.x = THREE.MathUtils.lerp(0.95, -0.35, p);
+            bSwordGroup.rotation.x = THREE.MathUtils.lerp(0.65, 0.25, p);
+          }
+
+          if (atk.t >= total) {
+            state.activeAttack = null;
+            nextBossAttack();
+          }
+        }
+
+        // 3. 玩家格擋肢體姿態
+        if (state.blockAnimTimer > 0) {
+          state.blockAnimTimer -= dt;
+          pHipPivot.position.y = 0.75;
+          pTorsoPivot.rotation.x = 0.12;
+          pArmPivot.rotation.set(-0.95, 0.25, 0.55);
+          pSwordGroup.rotation.set(0.55, 0, 0.35);
+        }
+
+        // 4. 火花粒子更新
+        for (let i = sparks.length - 1; i >= 0; i--) {
+          const s = sparks[i];
+          s.life -= dt;
+          if (s.life <= 0) {
+            scene.remove(s.mesh);
+            sparks.splice(i, 1);
+          } else {
+            s.vel.y -= 12 * dt;
+            s.mesh.position.addScaledVector(s.vel, dt);
+          }
+        }
+
+        // 5. 相機平滑切換與受擊震動
+        const targetPos = camModes[camModeIdx].pos;
+        const targetLook = camModes[camModeIdx].look;
+        camera.position.lerp(targetPos, 0.08);
+        currentCamLook.lerp(targetLook, 0.08);
+        if (state.shakeTime > 0) {
+          state.shakeTime -= dt;
+          camera.position.x += (Math.random() - 0.5) * 0.16;
+          camera.position.y += (Math.random() - 0.5) * 0.16;
+        }
+        camera.lookAt(currentCamLook);
+
+        coreLight.position.set(BOSS_BASE_POS.x, 1.65, BOSS_BASE_POS.z + 0.35);
+        renderer.render(scene, camera);
+      }
+
+      requestAnimationFrame(animate);
+    })();
+  </script>
+</body>
+</html>
